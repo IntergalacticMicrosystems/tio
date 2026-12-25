@@ -31,7 +31,14 @@ tio_sources = [
 ]
 
 
-foreach name: ['lua-5.4', 'lua-5.3', 'lua-5.2', 'lua-5.1', 'lua']
+lua_names = ['lua-5.4', 'lua-5.3', 'lua-5.2', 'lua-5.1', 'lua']
+if host_machine.system() == 'windows'
+  # Built from subprojects/lua.wrap
+  lua_dep = subproject('lua').get_variable('lua_dep')
+  lua_names = []
+endif
+
+foreach name: lua_names
   lua_dep = dependency(name, version: '>=5.1', required: false)
   if lua_dep.found()
     break
@@ -43,17 +50,22 @@ endif
 
 tio_dep = [
   dependency('threads', required: true),
-  dependency('glib-2.0', required: true),
   lua_dep
 ]
+
+tio_c_args = ['-Wshadow','-Wno-unused-result']
+
+if host_machine.system() == 'windows'
+  tio_dep += win32_dep
+else
+  tio_dep += dependency('glib-2.0', required: true)
+endif
 
 if host_machine.system() == 'darwin'
   iokit_dep = dependency('appleframeworks', modules: ['IOKit'], required: true)
   corefoundation_dep = dependency('appleframeworks', modules: ['CoreFoundation'], required: true)
   tio_dep += [iokit_dep, corefoundation_dep]
 endif
-
-tio_c_args = ['-Wshadow','-Wno-unused-result']
 
 if enable_setspeed2
   tio_c_args += '-DHAVE_TERMIOS2'
@@ -73,4 +85,6 @@ executable('tio',
   dependencies: tio_dep,
   install: true )
 
-subdir('bash-completion')
+if host_machine.system() != 'windows'
+  subdir('bash-completion')
+endif

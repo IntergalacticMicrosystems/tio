@@ -1,0 +1,16 @@
+# Example configuration. Copy to a file named "config" next to tio.exe.
+
+# Used for every connection
+[default]
+baudrate = 115200
+
+# Connect with: tio router
+[router]
+device = COM3
+baudrate = 9600
+color = 11
+
+# Connect with: tio usb7 for COM7, tio usb12 for COM12, and so on
+[usb devices]
+pattern = ^usb([0-9]*)
+device = COM%m1

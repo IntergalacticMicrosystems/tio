@@ -193,6 +193,18 @@ bool match_patterns(const char *string, const char *patterns)
 // specified filedescriptor, and runs command.
 int execute_shell_command(int fd, const char *command)
 {
+#ifdef _WIN32
+    tio_printf("Executing shell command '%s'", command);
+
+    int status;
+    if (w_run_shell(fd, command, &status) == -1)
+    {
+        tio_error_print("Could not run command (%s)", strerror(errno));
+        return -1;
+    }
+    tio_printf("Command exited with status %d", status);
+    return status;
+#else
     pid_t pid;
     int status;
 
@@ -245,6 +257,7 @@ int execute_shell_command(int fd, const char *command)
     }
 
     return 0;
+#endif
 }
 
 void clear_line()

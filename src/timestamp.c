@@ -35,6 +35,7 @@ char *timestamp_current_time(void)
     static struct timeval tv, tv_now, tv_start, tv_previous;
     static bool first = true;
     struct tm *tm;
+    time_t seconds;
     size_t len;
 
     // Get current time value
@@ -53,33 +54,36 @@ char *timestamp_current_time(void)
         case TIMESTAMP_24HOUR:
             // "hh:mm:ss.sss" (24 hour format)
             tv = tv_now;
-            tm = localtime(&tv.tv_sec);
+            seconds = tv.tv_sec;
+            tm = localtime(&seconds);
             len = strftime(time_string, sizeof(time_string), "%H:%M:%S", tm);
             break;
         case TIMESTAMP_24HOUR_START:
             // "hh:mm:ss.sss" (24 hour format relative to start time)
             timersub(&tv_now, &tv_start, &tv);
-            tm = gmtime(&tv.tv_sec);
+            seconds = tv.tv_sec;
+            tm = gmtime(&seconds);
             len = strftime(time_string, sizeof(time_string), "%H:%M:%S", tm);
             break;
         case TIMESTAMP_24HOUR_DELTA:
             // "hh:mm:ss.sss" (24 hour format relative to previous time stamp)
             timersub(&tv_now, &tv_previous, &tv);
-            tm = gmtime(&tv.tv_sec);
+            seconds = tv.tv_sec;
+            tm = gmtime(&seconds);
             len = strftime(time_string, sizeof(time_string), "%H:%M:%S", tm);
             break;
         case TIMESTAMP_ISO8601:
             // "YYYY-MM-DDThh:mm:ss.sss" (ISO-8601)
             tv = tv_now;
-            tm = localtime(&tv.tv_sec);
+            seconds = tv.tv_sec;
+            tm = localtime(&seconds);
             len = strftime(time_string, sizeof(time_string), "%Y-%m-%dT%H:%M:%S", tm);
             break;
         case TIMESTAMP_EPOCH:
         case TIMESTAMP_EPOCH_USEC:
             // "N.sss" (seconds since Unix epoch, 1970-01-01 00:00:00Z)
             tv = tv_now;
-            tm = localtime(&tv.tv_sec);
-            len = strftime(time_string, sizeof(time_string), "%s", tm);
+            len = snprintf(time_string, sizeof(time_string), "%lld", (long long)tv.tv_sec);
             break;
         default:
             return NULL;

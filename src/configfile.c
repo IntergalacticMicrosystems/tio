@@ -312,6 +312,21 @@ static void config_parse_keys(GKeyFile *key_file, char *group)
 
 static int config_file_resolve(void)
 {
+#ifdef _WIN32
+    // A configuration file next to tio.exe comes first
+    char *program_dir = w_program_dir();
+    if (asprintf(&config.path, "%s/config", program_dir) != -1)
+    {
+        if (access(config.path, F_OK) == 0)
+        {
+            free(program_dir);
+            return 0;
+        }
+        free(config.path);
+    }
+    free(program_dir);
+#endif
+
     char *xdg = getenv("XDG_CONFIG_HOME");
     if (xdg)
     {

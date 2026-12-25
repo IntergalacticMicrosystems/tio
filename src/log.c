@@ -42,8 +42,14 @@ static char *date_time(void)
 
     gettimeofday(&tv, NULL);
 
-    tm = localtime(&tv.tv_sec);
+    time_t seconds = tv.tv_sec;
+    tm = localtime(&seconds);
+#ifdef _WIN32
+    // File names cannot contain colons
+    strftime(date_time_string, sizeof(date_time_string), "%Y-%m-%dT%H-%M-%S", tm);
+#else
     strftime(date_time_string, sizeof(date_time_string), "%Y-%m-%dT%H:%M:%S", tm);
+#endif
 
     return date_time_string;
 }
@@ -93,12 +99,12 @@ int log_open(const char *filename)
     if (option.log_append)
     {
         // Append to existing log file
-        fp = fopen(filename, "a+");
+        fp = fopen(filename, "a+b");
     }
     else
     {
         // Truncate existing log file
-        fp = fopen(filename, "w+");
+        fp = fopen(filename, "w+b");
     }
     if (fp == NULL)
     {
@@ -215,6 +221,14 @@ void log_putc(char c)
             fputc(c, fp);
         }
     }
+
+#ifdef _WIN32
+    // Windows has no line buffering
+    if (c == '\n')
+    {
+        fflush(fp);
+    }
+#endif
 }
 
 void log_close(void)

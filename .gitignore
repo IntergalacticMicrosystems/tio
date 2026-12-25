@@ -2,3 +2,8 @@
 /subprojects/libinih
 *.swp
 .cache
+/build-win32
+/subprojects/*
+!/subprojects/*.wrap
+!/subprojects/packagefiles
+__pycache__/

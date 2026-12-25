@@ -504,7 +504,21 @@ If you have [MSYS2](https://www.msys2.org) installed:
 $ pacman -S tio
 ```
 
-### 4.5 Installation from source
+### 4.5 Installation without installer (Windows)
+
+A native version for Windows 7 and later is a zip file that needs nothing else
+installed: unzip it anywhere and run tio.exe. See
+[win32/README-Windows.txt](win32/README-Windows.txt).
+
+It is cross-compiled on Linux, with
+[llvm-mingw](https://github.com/mstorsjo/llvm-mingw) (an msvcrt version) on PATH:
+```
+$ meson setup build-win32 --cross-file win32/cross-i686.ini
+$ meson compile -C build-win32
+$ win32/package.sh build-win32
+```
+
+### 4.6 Installation from source
 
 The latest source releases can be found [here](https://github.com/tio/tio/releases).
 
@@ -525,7 +539,7 @@ See meson\_options.txt for tio specific build options.
 
 Note: The meson install steps may differ depending on your specific system.
 
-### 4.6 Known issues
+### 4.7 Known issues
 
 Getting permission access errors trying to open your serial device?
 

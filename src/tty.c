@@ -55,6 +55,7 @@
 #include <errno.h>
 #include <time.h>
 #include <dirent.h>
+#include <math.h>
 #include <pthread.h>
 #include <glib.h>
 #include "config.h"
@@ -241,6 +242,13 @@ void tty_sync(int fd)
         {
             // Error
             tio_debug_printf("Write error while flushing tty buffer (%s)", strerror(errno));
+#ifdef _WIN32
+            if (errno == ETIMEDOUT)
+            {
+                // Other systems wait for ever instead
+                tio_warning_printf("Flow control is holding back output, discarded it");
+            }
+#endif
             break;
         }
         tty_buffer_count -= count;
@@ -756,7 +764,7 @@ void handle_command_sequence(char input_char, char *output_char, bool *forward)
 
                             tio_printf("Ready to receiving file '%s'  ", line);
                             tio_printf("Press any key to abort transfer");
-                            ret = xymodem_send(device_fd, line, XMODEM_CRC);
+                            ret = xymodem_receive(device_fd, line, XMODEM_CRC);
                             tio_printf("%s", ret < 0 ? "Aborted" : "Done");
                         }
                         break;
@@ -2077,6 +2085,52 @@ GList *tty_search_for_serial_devices(void)
     return device_list;
 }
 
+#elif defined(_WIN32)
+
+GList *tty_search_for_serial_devices(void)
+{
+    const w_device_t *devices;
+    int count;
+
+    search_reset();
+
+    count = w_list_devices(&devices);
+    for (int i = 0; i < count; i++)
+    {
+        char tid[TOPOLOGY_ID_SIZE + 1];
+
+        base62_encode(djb2_hash((const unsigned char *)devices[i].id), tid);
+
+        // Do not add devices excluded by exclude patterns
+        if (match_patterns(devices[i].path, option.exclude_devices) ||
+            match_patterns(devices[i].driver, option.exclude_drivers) ||
+            match_patterns(tid, option.exclude_tids))
+        {
+            continue;
+        }
+
+        // Add device information to device list
+        device_t *device = g_new0(device_t, 1);
+        device->path = g_strdup(devices[i].path);
+        device->tid = g_strdup(tid);
+        device->uptime = devices[i].uptime;
+        device->driver = g_strdup(devices[i].driver);
+        device->description = g_strdup(devices[i].description);
+        device_list = g_list_append(device_list, device);
+
+        // Update length of longest device name string
+        if (strlen(device->path) > listing_device_name_length_max)
+        {
+            listing_device_name_length_max = strlen(device->path);
+        }
+    }
+
+    // Sort device list with respect to uptime
+    device_list = g_list_sort(device_list, compare_uptime);
+
+    return device_list;
+}
+
 #else
 
 GList *tty_search_for_serial_devices(void)
@@ -2217,6 +2271,11 @@ void tty_search(void)
                 device = last->data;
                 uptime_minimum = device->uptime;
             }
+            else
+            {
+                // No devices yet so any device is new
+                uptime_minimum = HUGE_VAL;
+            }
 
             tio_printf("Waiting for tty device..");
 
@@ -2253,6 +2312,18 @@ void tty_search(void)
                 GList *last = g_list_last(device_list);
                 device = last->data;
                 device_name = device->path;
+#ifdef _WIN32
+                static bool warned = false;
+                if (!w_arrival_known() && last->prev && !warned)
+                {
+                    warned = true;
+                    tio_warning_printf("This version of Windows does not tell which port is the latest");
+                }
+#endif
+            }
+            else
+            {
+                device_name = "";
             }
             return;
 
@@ -2536,13 +2607,35 @@ int tty_connect(void)
     char*  now = NULL;
     struct timeval tval_before = {}, tval_now, tval_result;
 
+#ifdef _WIN32
+    static int warned_errno = 0;
+#endif
+
     /* Open tty device */
     device_fd = open(device_name, O_RDWR | O_NOCTTY | O_NONBLOCK);
     if (device_fd < 0)
     {
+#ifdef _WIN32
+        // This is the first to notice that a port is in use, as there is no
+        // file whose permissions tty_wait_for_device() could check
+        if (errno != warned_errno && !option.no_reconnect)
+        {
+            warned_errno = errno;
+            tio_warning_printf("Could not open %s (%s)", device_name, strerror(errno));
+            tio_printf("Waiting for tty device..");
+        }
+        if (!interactive_mode)
+        {
+            sleep(1);
+        }
+#endif
         tio_error_printf_silent("Could not open tty device (%s)", strerror(errno));
         goto error_open;
     }
+
+#ifdef _WIN32
+    warned_errno = 0;
+#endif
 
     /* Make sure device is of tty type */
     if (!isatty(device_fd))
@@ -2611,6 +2704,14 @@ int tty_connect(void)
     status = tcsetattr(device_fd, TCSANOW, &tio);
     if (status == -1)
     {
+#ifdef _WIN32
+        if (errno == EINVAL)
+        {
+            // Retrying would not help, for example with a baud rate above what the port can do
+            tio_error_printf("%s does not support these settings (baud rate, data bits, stop bits or parity)", device_name);
+            exit(EXIT_FAILURE);
+        }
+#endif
         tio_error_printf_silent("Could not apply port settings (%s)", strerror(errno));
         goto error_tcsetattr;
     }
@@ -2630,7 +2731,12 @@ int tty_connect(void)
     {
         while (true)
         {
+#ifdef _WIN32
+            // Each write waits until the data is sent, so use large ones
+            int ret = read(pipefd[0], input_buffer, BUFSIZ);
+#else
             int ret = read(pipefd[0], &input_char, 1);
+#endif
             if (ret < 0)
             {
                 tio_error_printf("Could not read from pipe (%s)", strerror(errno));
@@ -2639,7 +2745,11 @@ int tty_connect(void)
             else if (ret > 0)
             {
                 // Forward to tty device
+#ifdef _WIN32
+                ret = write(device_fd, input_buffer, ret);
+#else
                 ret = write(device_fd, &input_char, 1);
+#endif
                 if (ret < 0)
                 {
                     tio_error_printf("Could not write to serial device (%s)", strerror(errno));
@@ -2702,6 +2812,11 @@ int tty_connect(void)
                 /*******************************/
 
                 ssize_t bytes_read = read(device_fd, input_buffer, BUFSIZ);
+                if (bytes_read < 0 && errno == EAGAIN)
+                {
+                    /* Flushed by the input thread in the meantime */
+                    continue;
+                }
                 if (bytes_read <= 0)
                 {
                     /* Error reading - device is likely unplugged */

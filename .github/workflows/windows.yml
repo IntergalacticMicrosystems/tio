@@ -1,0 +1,71 @@
+name: Windows build
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+    branches:
+      - master
+
+env:
+  LLVM_MINGW: llvm-mingw-20261215-msvcrt-ubuntu-22.04-x86_64
+  LLVM_MINGW_SHA256: 3977993456c53a4347f444c103d84db2dc05a83e358c3a30816601ed1ad6a9a7
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0  # The version number comes from the tags
+
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.x'
+
+    - name: Install dependencies
+      run: |
+        sudo apt update
+        sudo apt install -y git meson libglib2.0-dev
+        curl -fsSLo toolchain.tar.xz "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/$LLVM_MINGW.tar.xz"
+        echo "$LLVM_MINGW_SHA256  toolchain.tar.xz" | sha256sum -c
+        tar -xf toolchain.tar.xz -C "$HOME"
+        echo "$HOME/$LLVM_MINGW/bin" >> "$GITHUB_PATH"
+
+    - name: Test glib and fnmatch replacements
+      run: win32/tests/run_host_tests.sh "$RUNNER_TEMP/host-tests"
+
+    - name: Build
+      run: |
+        meson setup build-win32 --cross-file win32/cross-i686.ini
+        meson compile -C build-win32 --verbose
+        win32/package.sh build-win32
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: tio-windows
+        path: build-win32/package/*.zip
+
+  smoke-test:
+    needs: build
+    runs-on: windows-latest
+
+    steps:
+    - uses: actions/download-artifact@v4
+      with:
+        name: tio-windows
+
+    - name: Run the packaged program
+      shell: pwsh
+      run: |
+        Expand-Archive *.zip -DestinationPath .
+        $tio = (Get-ChildItem -Recurse tio.exe).FullName
+        & $tio --version
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+        & $tio --list
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+        & $tio --baudrate wrong COM1
+        if ($LASTEXITCODE -ne 1) { exit 1 }
+        exit 0

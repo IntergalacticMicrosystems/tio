@@ -12,7 +12,9 @@ version_date = '2025-04-13'
 compiler = meson.get_compiler('c')
 enable_setspeed2 = false
 enable_iossiospeed = false
-if host_machine.system() != 'darwin'
+if host_machine.system() == 'windows'
+  # Handled by baudrate_cases below
+elif host_machine.system() != 'darwin'
   if compiler.check_header('asm-generic/ioctls.h')
     enable_setspeed2 = compiler.has_header_symbol('asm-generic/ioctls.h', 'TCGETS2')
   endif
@@ -62,6 +64,11 @@ test_baudrates = [
 
 baudrates = ''
 baudrate_cases = ''
+if host_machine.system() == 'windows'
+  # Any rate can be requested; the driver decides what it supports
+  baudrate_cases = 'case 1 ... INT_MAX: baudrate = option.baudrate; break;'
+  test_baudrates = []
+endif
 foreach rate : test_baudrates
   baudrate = rate.to_string()
   value = compiler.get_define('B' + baudrate, prefix: '#include <termios.h>')
@@ -79,9 +86,13 @@ if host_machine.system() == 'linux'
   endif
 endif
 
+if host_machine.system() == 'windows'
+  subdir('win32')
+endif
+
 subdir('src')
 
 install_man_pages = get_option('install_man_pages')
-if install_man_pages
+if install_man_pages and host_machine.system() != 'windows'
   subdir('man')
 endif
